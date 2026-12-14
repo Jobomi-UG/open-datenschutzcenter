@@ -8,17 +8,50 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@2.40.0
         with:
-          php-version: ${{ vars.PHP_VERSION }}
+          php-version: ${{ vars.PHP_VERSION || '8.3' }}
 
       - name: Install dependencies
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@3.2.1
         with:
           composer-options: --prefer-dist
 
       - name: Run script
         run: vendor/bin/phpstan analyse
+
+  phpunit:
+    name: PHPUnit (coverage >= 80%)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.4.0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: ${{ vars.PHP_VERSION || '8.3' }}
+          extensions: intl, sodium, gd, zip, pdo_mysql
+          coverage: pcov
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@3.2.1
+        with:
+          composer-options: --prefer-dist
+
+      - name: Run unit tests with coverage
+        run: vendor/bin/phpunit --coverage-clover var/coverage/unit.xml
+
+      - name: Check coverage threshold
+        run: php tests/bin/check-coverage.php var/coverage/unit.xml 80 -v
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: coverage
+          path: var/coverage/unit.xml
+          if-no-files-found: ignore
