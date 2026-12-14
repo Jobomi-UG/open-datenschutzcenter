@@ -22,3 +22,36 @@ jobs:
 
       - name: Run script
         run: vendor/bin/phpstan analyse
+
+  phpunit:
+    name: PHPUnit (coverage >= 80%)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ vars.PHP_VERSION }}
+          extensions: intl, sodium, gd, zip, pdo_mysql
+          coverage: pcov
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@v3
+        with:
+          composer-options: --prefer-dist
+
+      - name: Run unit tests with coverage
+        run: vendor/bin/phpunit --coverage-clover var/coverage/unit.xml
+
+      - name: Check coverage threshold
+        run: php tests/bin/check-coverage.php var/coverage/unit.xml 80 -v
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: var/coverage/unit.xml
+          if-no-files-found: ignore
