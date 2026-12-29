@@ -1,0 +1,204 @@
+name: CI
+
+# No `paths:` filter on purpose: a workflow skipped by it never reports a status,
+# which would block a PR forever once "CI passed" is a required check. The
+# `changes` job filters instead.
+on:
+  pull_request:
+    # converted_to_draft cancels a running build through the concurrency group
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  APP_ENV: dev
+
+jobs:
+  changes:
+    name: Detect changes
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      phpstan: ${{ steps.filter.outputs.phpstan }}
+      phpunit: ${{ steps.filter.outputs.phpunit }}
+      lint: ${{ steps.filter.outputs.lint }}
+      database: ${{ steps.filter.outputs.database }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      # HEAD is the PR merge commit, so HEAD^1 is the base branch
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Match changed files
+        id: filter
+        run: |
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
+
+          # Changes to the CI itself run every job
+          ci='^\.github/(workflows/ci\.yml$|actions/|ci/)'
+          php="$ci|^(composer\.(json|lock)|symfony\.lock)$"
+
+          match() {
+            if grep -qE "$2" "$RUNNER_TEMP/changed"; then result=true; else result=false; fi
+            echo "$1=$result" | tee -a "$GITHUB_OUTPUT"
+          }
+
+          match phpstan  "$php|^(bin|config|src|tests)/|^public/.*\.php$|^phpstan\.dist\.neon$"
+          match phpunit  "$php|^(config|src|tests|translations)/|^phpunit\.xml\.dist$|^\.env(\.test)?$"
+          match lint     "$php|^(bin|config|src|templates|translations)/|^public/.*\.php$|^\.env$"
+          match database "$php|^(config|src/(DataTypes|Entity|Migrations|Repository))/|^src/Kernel\.php$|^bin/console$|^\.env$"
+          match frontend "$ci|^assets/|^(package(-lock)?\.json|webpack\.config\.js|postcss\.config\.js|tailwind\.config\.js)$"
+
+  phpstan:
+    name: Static analysis (PHPStan)
+    needs: changes
+    if: needs.changes.outputs.phpstan == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-php
+
+      - name: Check composer.json and composer.lock are in sync
+        run: composer validate --no-check-publish
+
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --error-format=github
+
+  phpunit:
+    name: Unit tests (coverage >= 80%)
+    needs: changes
+    if: needs.changes.outputs.phpunit == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-php
+        with:
+          coverage: pcov
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit --coverage-clover var/coverage/unit.xml
+
+      - name: Check coverage threshold
+        run: php tests/bin/check-coverage.php var/coverage/unit.xml 80 -v
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage
+          path: var/coverage/unit.xml
+          if-no-files-found: ignore
+
+  lint:
+    name: Symfony lint
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-php
+
+      - name: Lint YAML
+        run: php bin/console lint:yaml config translations --parse-tags
+
+      # Templates in the baseline are already broken; remove entries as they get fixed
+      - name: Lint Twig
+        run: |
+          git ls-files 'templates/*.twig' \
+            | grep -vxFf .github/ci/twig-lint-baseline.txt \
+            | xargs -d '\n' php bin/console lint:twig --format=github
+
+      - name: Lint service container
+        run: php bin/console lint:container
+
+      - name: Boot in the prod environment
+        run: php bin/console cache:clear
+        env:
+          APP_ENV: prod
+          APP_DEBUG: '0'
+
+  database:
+    name: Database migrations
+    needs: changes
+    if: needs.changes.outputs.database == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci
+          MARIADB_DATABASE: ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DATABASE_URL: mysql://root:ci@127.0.0.1:3306/ci?serverVersion=mariadb-11.4.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-php
+
+      - name: Run all migrations on an empty database
+        run: php bin/console doctrine:migrations:migrate --no-interaction
+
+      - name: Check entity mapping matches the migrated schema
+        run: php bin/console doctrine:schema:validate
+
+  frontend:
+    name: Frontend build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  # The only check to mark as required: it passes when every job that was
+  # relevant for the change passed, and skipped jobs don't block.
+  gate:
+    name: CI passed
+    needs: [changes, phpstan, phpunit, lint, database, frontend]
+    if: always() && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

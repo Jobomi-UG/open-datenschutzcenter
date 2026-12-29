@@ -1,0 +1,21 @@
+name: Set up PHP
+description: Installs PHP (same minor version as the Docker image) and the Composer dependencies
+
+inputs:
+  coverage:
+    description: Coverage driver (none or pcov)
+    default: none
+
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      with:
+        php-version: '8.3'
+        extensions: gd, intl, ldap, pdo_mysql, sodium, xsl, zip
+        coverage: ${{ inputs.coverage }}
+
+    # Also runs the Symfony auto-scripts (cache:clear, assets:install)
+    - uses: ramsey/composer-install@a8d0d959dab41457692a5e2041bd9b757a119e3f # 3.2.1
+      with:
+        composer-options: --prefer-dist
