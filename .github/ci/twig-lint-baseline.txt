@@ -1,0 +1,6 @@
+templates/bericht/__inhalt.html.twig
+templates/bericht/modalView.html.twig
+templates/dashboard/__critical.html.twig
+templates/email/client/notificationNew.html.twig
+templates/task/__history.html.twig
+templates/upload/new.html.twig

@@ -1,0 +1,32 @@
+name: Set up PHP
+description: Installs PHP (same minor version as the Docker image) and the Composer dependencies
+
+inputs:
+  coverage:
+    description: Coverage driver (none or xdebug)
+    default: none
+
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@2.40.0
+      with:
+        php-version: '8.3'
+        extensions: gd, intl, ldap, pdo_mysql, sodium, xsl, zip
+        coverage: ${{ inputs.coverage }}
+
+    - name: Locate the Composer cache
+      id: composer-cache
+      shell: bash
+      run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v4.2.4
+      with:
+        path: ${{ steps.composer-cache.outputs.dir }}
+        key: composer-${{ runner.os }}-php8.3-${{ hashFiles('composer.lock') }}
+        restore-keys: composer-${{ runner.os }}-php8.3-
+
+    # Also runs the Symfony auto-scripts (cache:clear, assets:install)
+    - name: Install Composer dependencies
+      shell: bash
+      run: composer install --prefer-dist --no-interaction --no-progress
