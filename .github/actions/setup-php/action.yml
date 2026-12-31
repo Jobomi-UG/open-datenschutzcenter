@@ -3,7 +3,7 @@ description: Installs PHP (same minor version as the Docker image) and the Compo
 
 inputs:
   coverage:
-    description: Coverage driver (none or pcov)
+    description: Coverage driver (none or xdebug)
     default: none
 
 runs:

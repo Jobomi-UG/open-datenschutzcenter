@@ -80,7 +80,7 @@ jobs:
 
       - uses: ./.github/actions/setup-php
         with:
-          coverage: pcov
+          coverage: xdebug
 
       - name: PHPUnit
         run: vendor/bin/phpunit --coverage-clover var/coverage/unit.xml
