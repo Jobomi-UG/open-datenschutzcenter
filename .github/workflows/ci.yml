@@ -30,32 +30,47 @@ jobs:
       lint: ${{ steps.filter.outputs.lint }}
       database: ${{ steps.filter.outputs.database }}
       frontend: ${{ steps.filter.outputs.frontend }}
+    # On pull requests the action lists the changed files through the API, so no
+    # checkout is needed
+    permissions:
+      pull-requests: read
     steps:
-      # HEAD is the PR merge commit, so HEAD^1 is the base branch
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Match changed files
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        run: |
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
-
-          # Changes to the CI itself run every job
-          ci='^\.github/(workflows/ci\.yml$|actions/|ci/)'
-          php="$ci|^(composer\.(json|lock)|symfony\.lock)$"
-
-          match() {
-            if grep -qE "$2" "$RUNNER_TEMP/changed"; then result=true; else result=false; fi
-            echo "$1=$result" | tee -a "$GITHUB_OUTPUT"
-          }
-
-          match phpstan  "$php|^(bin|config|src|tests)/|^public/.*\.php$|^phpstan\.dist\.neon$"
-          match phpunit  "$php|^(config|src|tests|translations)/|^phpunit\.xml\.dist$|^\.env(\.test)?$"
-          match lint     "$php|^(bin|config|src|templates|translations)/|^public/.*\.php$|^\.env$"
-          match database "$php|^(config|src/(DataTypes|Entity|Migrations|Repository))/|^src/Kernel\.php$|^bin/console$|^\.env$"
-          match frontend "$ci|^assets/|^(package(-lock)?\.json|webpack\.config\.js|postcss\.config\.js|tailwind\.config\.js)$"
+        with:
+          filters: |
+            # Changes to the CI itself run every job
+            ci: &ci
+              - '.github/workflows/ci.yml'
+              - '.github/actions/**'
+              - '.github/ci/**'
+            php: &php
+              - *ci
+              - '{composer.json,composer.lock,symfony.lock}'
+            phpstan:
+              - *php
+              - '{bin,config,src,tests}/**'
+              - 'public/**/*.php'
+              - 'phpstan.dist.neon'
+            phpunit:
+              - *php
+              - '{config,src,tests,translations}/**'
+              - '{phpunit.xml.dist,.env,.env.test}'
+            lint:
+              - *php
+              - '{bin,config,src,templates,translations}/**'
+              - 'public/**/*.php'
+              - '.env'
+            database:
+              - *php
+              - 'config/**'
+              - 'src/{DataTypes,Entity,Migrations,Repository}/**'
+              - '{src/Kernel.php,bin/console,.env}'
+            frontend:
+              - *ci
+              - 'assets/**'
+              - '{package.json,package-lock.json}'
+              - '{webpack,postcss,tailwind}.config.js'
 
   phpstan:
     name: Static analysis (PHPStan)
