@@ -30,47 +30,23 @@ jobs:
       lint: ${{ steps.filter.outputs.lint }}
       database: ${{ steps.filter.outputs.database }}
       frontend: ${{ steps.filter.outputs.frontend }}
-    # On pull requests the action lists the changed files through the API, so no
-    # checkout is needed
     permissions:
+      contents: read
       pull-requests: read
     steps:
+      # Only for the filter file: on pull requests the action lists the changed
+      # files through the API
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/file-filters.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          filters: |
-            # Changes to the CI itself run every job
-            ci: &ci
-              - '.github/workflows/ci.yml'
-              - '.github/actions/**'
-              - '.github/ci/**'
-            php: &php
-              - *ci
-              - '{composer.json,composer.lock,symfony.lock}'
-            phpstan:
-              - *php
-              - '{bin,config,src,tests}/**'
-              - 'public/**/*.php'
-              - 'phpstan.dist.neon'
-            phpunit:
-              - *php
-              - '{config,src,tests,translations}/**'
-              - '{phpunit.xml.dist,.env,.env.test}'
-            lint:
-              - *php
-              - '{bin,config,src,templates,translations}/**'
-              - 'public/**/*.php'
-              - '.env'
-            database:
-              - *php
-              - 'config/**'
-              - 'src/{DataTypes,Entity,Migrations,Repository}/**'
-              - '{src/Kernel.php,bin/console,.env}'
-            frontend:
-              - *ci
-              - 'assets/**'
-              - '{package.json,package-lock.json}'
-              - '{webpack,postcss,tailwind}.config.js'
+          filters: .github/file-filters.yml
+          predicate-quantifier: some-with-excludes
 
   phpstan:
     name: Static analysis (PHPStan)

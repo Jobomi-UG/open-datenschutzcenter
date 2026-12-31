@@ -1,0 +1,47 @@
+# Which changed files trigger which job in workflows/ci.yml.
+# With `some-with-excludes`, a file counts for a filter if it matches at least
+# one pattern and none of the negated ("!") ones.
+
+# Changes to the CI itself run every job. Every filter includes this list, so
+# Markdown files are ignored everywhere.
+ci: &ci
+  - '.github/workflows/ci.yml'
+  - '.github/file-filters.yml'
+  - '.github/actions/**'
+  - '.github/ci/**'
+  - '!**/*.md'
+
+php: &php
+  - *ci
+  - '{composer.json,composer.lock,symfony.lock}'
+
+phpstan:
+  - *php
+  - '{bin,config,src,tests}/**'
+  - 'public/**/*.php'
+  - 'phpstan.dist.neon'
+
+# Migrations are left out of coverage and are checked by the database job
+phpunit:
+  - *php
+  - '{config,src,tests,translations}/**'
+  - '{phpunit.xml.dist,.env,.env.test}'
+  - '!src/Migrations/**'
+
+lint:
+  - *php
+  - '{bin,config,src,templates,translations}/**'
+  - 'public/**/*.php'
+  - '.env'
+
+database:
+  - *php
+  - 'config/**'
+  - 'src/{DataTypes,Entity,Migrations,Repository}/**'
+  - '{src/Kernel.php,bin/console,.env}'
+
+frontend:
+  - *ci
+  - 'assets/**'
+  - '{package.json,package-lock.json}'
+  - '{webpack,postcss,tailwind}.config.js'
