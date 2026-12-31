@@ -6,6 +6,7 @@
 # Markdown files are ignored everywhere.
 ci: &ci
   - '.github/workflows/ci.yml'
+  - '.github/workflows/actions.lock'
   - '.github/file-filters.yml'
   - '.github/actions/**'
   - '.github/ci/**'
