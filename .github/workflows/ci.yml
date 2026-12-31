@@ -1,8 +1,8 @@
 name: CI
 
 # No `paths:` filter on purpose: a workflow skipped by it never reports a status,
-# which would block a PR forever once "CI passed" is a required check. The
-# `changes` job filters instead.
+# which would block a PR forever once its jobs are required checks. The `changes`
+# job filters instead, and a job skipped by `if:` counts as passed.
 on:
   pull_request:
     # converted_to_draft cancels a running build through the concurrency group
@@ -36,13 +36,13 @@ jobs:
     steps:
       # Only for the filter file: on pull requests the action lists the changed
       # files through the API
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           sparse-checkout: .github/file-filters.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
           filters: .github/file-filters.yml
@@ -55,11 +55,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-php
+      - uses: $/.github/actions/setup-php
 
       - name: Check composer.json and composer.lock are in sync
         run: composer validate --no-check-publish
@@ -74,11 +74,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-php
+      - uses: $/.github/actions/setup-php
         with:
           coverage: xdebug
 
@@ -90,7 +90,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: coverage
           path: var/coverage/unit.xml
@@ -103,11 +103,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-php
+      - uses: $/.github/actions/setup-php
 
       - name: Lint YAML
         run: php bin/console lint:yaml config translations --parse-tags
@@ -148,13 +148,13 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      DATABASE_URL: mysql://root:ci@127.0.0.1:3306/ci?serverVersion=mariadb-11.4.0
+      DATABASE_URL: mysql://root:ci@127.0.0.1:3306/ci
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-php
+      - uses: $/.github/actions/setup-php
 
       - name: Run all migrations on an empty database
         run: php bin/console doctrine:migrations:migrate --no-interaction
@@ -169,27 +169,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@v4.4.0
         with:
           node-version: '22'
           cache: npm
 
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-
-  # The only check to mark as required: it passes when every job that was
-  # relevant for the change passed, and skipped jobs don't block.
-  gate:
-    name: CI passed
-    needs: [changes, phpstan, phpunit, lint, database, frontend]
-    if: always() && github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Fail if any job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
